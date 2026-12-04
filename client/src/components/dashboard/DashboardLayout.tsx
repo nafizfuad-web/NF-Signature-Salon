@@ -22,6 +22,7 @@ interface DashboardNavItem {
 const CUSTOMER_NAV: DashboardNavItem[] = [
   { label: 'Overview', to: '/dashboard', icon: 'grid', end: true },
   { label: 'My appointments', to: '/dashboard/appointments', icon: 'calendar' },
+  { label: 'My payments', to: '/dashboard/payments', icon: 'wallet' },
   { label: 'My profile', to: '/dashboard/profile', icon: 'user' },
   { label: 'Browse services', to: '/services', icon: 'sparkles' },
 ]

@@ -35,15 +35,33 @@ export async function fetchPaymentMethods(): Promise<PaymentMethodsResponse> {
 
 export async function createPaymentSession(
   appointmentId: string,
-  method: PaymentMethodId
+  method: PaymentMethodId,
+  idempotencyKey?: string
 ): Promise<{ transaction: PaymentTransaction; idempotentReplay: boolean }> {
   const payload = await apiPost<unknown>(
     `/payments/appointments/${encodeURIComponent(appointmentId)}/sessions`,
-    { method }
+    { method, ...(idempotencyKey ? { idempotencyKey } : {}) }
   )
   const record = asRecord(payload)
   return {
     transaction: extractTransaction(payload),
+    idempotentReplay: record.idempotentReplay === true,
+  }
+}
+
+export async function verifyDemoPayment(
+  transactionId: string,
+  verificationCode: string
+): Promise<{ transaction: PaymentTransaction; appointment?: Appointment; idempotentReplay?: boolean }> {
+  const payload = await apiPost<unknown>(
+    `/payments/transactions/${encodeURIComponent(transactionId)}/verify-demo`,
+    { verificationCode }
+  )
+  const record = asRecord(payload)
+  const data = asRecord(record.data ?? payload)
+  return {
+    transaction: (data.transaction ?? data) as PaymentTransaction,
+    appointment: data.appointment as Appointment | undefined,
     idempotentReplay: record.idempotentReplay === true,
   }
 }
@@ -69,11 +87,12 @@ export async function fetchMyPaymentTransactions(): Promise<PaymentTransaction[]
 
 export async function simulatePaymentOutcome(
   transactionId: string,
-  outcome: PaymentSimulationOutcome
+  outcome: PaymentSimulationOutcome,
+  verificationCode?: string
 ): Promise<{ transaction: PaymentTransaction; appointment?: Appointment }> {
   const payload = await apiPost<unknown>(
     `/payments/transactions/${encodeURIComponent(transactionId)}/simulate`,
-    { outcome }
+    { outcome, ...(verificationCode ? { verificationCode } : {}) }
   )
   const record = asRecord(payload)
   const data = asRecord(record.data ?? payload)

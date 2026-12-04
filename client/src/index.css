@@ -6639,6 +6639,22 @@ select {
   text-align: center;
 }
 
+.payment-quote-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.9rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid rgba(201, 168, 76, 0.28);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.025);
+  font-size: 0.78rem;
+  color: var(--color-white-muted);
+}
+
+.payment-quote-summary span {
+  white-space: nowrap;
+}
+
 .payment-demo-fields {
   display: flex;
   flex-direction: column;

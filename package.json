@@ -1,0 +1,9 @@
+{
+  "name": "nf-signature-salon",
+  "private": true,
+  "version": "1.0.0",
+  "description": "NF Signature Salon local development launcher",
+  "scripts": {
+    "dev": "node scripts/dev.mjs"
+  }
+}

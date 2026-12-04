@@ -1,11 +1,14 @@
+import { useState } from 'react'
 import EmptyState from '@/components/common/EmptyState'
 import ErrorState from '@/components/common/ErrorState'
 import Icon from '@/components/common/Icon'
 import Skeleton from '@/components/common/Skeleton'
+import PaymentReceiptModal from '@/components/payments/PaymentReceiptModal'
+import { useAuth } from '@/hooks/useAuth'
 import { useApiResource } from '@/hooks/useApiResource'
 import { fetchMyPaymentTransactions } from '@/services/api/payments'
 import type { PaymentTransaction } from '@/types'
-import { formatShortDate } from '@/utils/format'
+import { formatMoney, formatShortDate } from '@/utils/format'
 
 const METHOD_LABELS: Record<string, string> = {
   stripe: 'Card via Stripe',
@@ -33,6 +36,8 @@ interface PaymentHistoryProps {
 }
 
 export default function PaymentHistory({ refreshKey = 0 }: PaymentHistoryProps) {
+  const { user } = useAuth()
+  const [receiptTransaction, setReceiptTransaction] = useState<PaymentTransaction | null>(null)
   const { data, loading, error, refetch } = useApiResource<PaymentTransaction[]>(
     () => fetchMyPaymentTransactions(),
     [refreshKey]
@@ -79,14 +84,33 @@ export default function PaymentHistory({ refreshKey = 0 }: PaymentHistoryProps) 
           </div>
           <div>
             <strong>{METHOD_LABELS[transaction.paymentMethod] ?? transaction.paymentMethod}</strong>
-            <span>BDT {transaction.amount} · {transaction.environment}</span>
+            <span>{formatMoney(transaction.amount, transaction.currency)} · {transaction.environment}</span>
           </div>
-          <span className={`payment-status payment-status-${transaction.paymentStatus}`}>
-            <Icon name="shield" size={13} />
-            {STATUS_LABELS[transaction.paymentStatus] ?? transaction.paymentStatus}
-          </span>
+          <div>
+            <span className={`payment-status payment-status-${transaction.paymentStatus}`}>
+              <Icon name="shield" size={13} />
+              {STATUS_LABELS[transaction.paymentStatus] ?? transaction.paymentStatus}
+            </span>
+            {['succeeded', 'cash_received'].includes(transaction.paymentStatus) && (
+              <button
+                type="button"
+                className="table-action-link"
+                onClick={() => setReceiptTransaction(transaction)}
+                aria-label={`View receipt for ${transaction.serviceTitle}`}
+              >
+                View receipt
+              </button>
+            )}
+          </div>
         </article>
       ))}
+      {receiptTransaction && (
+        <PaymentReceiptModal
+          transaction={receiptTransaction}
+          customer={user}
+          onClose={() => setReceiptTransaction(null)}
+        />
+      )}
     </div>
   )
 }

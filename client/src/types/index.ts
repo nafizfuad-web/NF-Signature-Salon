@@ -228,7 +228,14 @@ export type PaymentMethodId =
   | 'pay_at_salon'
 export type PaymentProvider = 'internal_simulator' | 'salon_cash' | 'stripe' | 'bkash' | 'nagad'
 export type PaymentMethodMode = 'real' | 'simulated' | 'cash'
-export type AppointmentPaymentStatus = 'unpaid' | 'pending' | 'paid'
+export type PaymentCurrency = 'USD' | 'BDT'
+export type AppointmentPaymentStatus =
+  | 'unpaid'
+  | 'pending'
+  | 'processing'
+  | 'paid'
+  | 'failed'
+  | 'refunded'
 export type PaymentTransactionStatus =
   | 'pending'
   | 'processing'
@@ -250,22 +257,36 @@ export interface PaymentMethod {
   reason: string | null
   simulated: boolean
   environment: 'TEST' | 'LIVE'
-  currency: 'BDT'
+  currency: PaymentCurrency
 }
 
 export interface PaymentMethodsResponse {
   enabled: boolean
   environment: 'TEST' | 'LIVE'
-  currency: 'BDT'
+  currency: PaymentCurrency
+  exchangeRate?: number
   amount: number | null
-  amountBasis: 'configured_test_demo' | 'service_price'
+  amountBasis: 'configured_test_demo' | 'service_price' | 'converted_bdt'
   simulated: boolean
   methods: PaymentMethod[]
   reason: string | null
 }
 
+export interface PaymentQuote {
+  baseAmountUsd: number
+  bdtAmount: number
+  exchangeRate: number
+  methods: {
+    stripe: { currency: 'USD'; amount: number }
+    bkash: { currency: 'BDT'; amount: number }
+    nagad: { currency: 'BDT'; amount: number }
+  }
+}
+
 export interface PaymentTransaction {
   id: string
+  transactionId?: string
+  invoiceNumber?: string
   appointmentId: string
   customerId: string
   serviceId?: string
@@ -274,8 +295,10 @@ export interface PaymentTransaction {
   appointmentTime: string
   displayPrice?: string
   amount: number
-  currency: 'BDT'
-  amountBasis: 'configured_test_demo' | 'service_price'
+  currency: PaymentCurrency
+  baseAmountUsd?: number
+  exchangeRate?: number
+  amountBasis: 'configured_test_demo' | 'service_price' | 'converted_bdt'
   paymentMethod: PaymentMethodId
   provider: PaymentProvider
   providerReference?: string
@@ -293,6 +316,8 @@ export interface PaymentTransaction {
   providerSessionId?: string
   providerPaymentIntentId?: string
   providerVerifiedAt?: string
+  verificationAttempts?: number
+  verifiedAt?: string
   refundedAmount?: number
   refundedAt?: string
   simulationOutcome?: PaymentSimulationOutcome
@@ -306,11 +331,17 @@ export interface PaymentTransaction {
 
 export interface AdminPaymentStats {
   transactionCount: number
+  demoCount?: number
+  realCount?: number
   byStatus: Record<string, number>
   settledCount: number
   testSimulatedAmountTotal: number
-  currency: 'BDT'
+  testSimulatedUsdTotal?: number
+  testSimulatedBdtTotal?: number
+  currency: PaymentCurrency
   realRevenueAmount: number
+  realRevenueUsdTotal?: number
+  realRevenueBdtTotal?: number
 }
 
 export interface AdminPaymentsResponse {
@@ -327,6 +358,7 @@ export interface AppointmentPaymentState {
     method?: PaymentMethodId
     paidAt?: string
   }
+  quote?: PaymentQuote | null
 }
 
 /* -------------------------------------------------------------------------- */

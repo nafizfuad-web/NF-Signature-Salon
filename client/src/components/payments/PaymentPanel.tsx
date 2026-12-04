@@ -9,6 +9,7 @@ import {
   fetchAppointmentPayment,
   fetchPaymentMethods,
   simulatePaymentOutcome,
+  verifyDemoPayment,
 } from '@/services/api/payments'
 import { fetchServiceById } from '@/services/api/services'
 import type {
@@ -16,12 +17,13 @@ import type {
   PaymentMethod,
   PaymentMethodsResponse,
   PaymentMethodId,
+  PaymentQuote,
   PaymentSimulationOutcome,
   PaymentTransaction,
   ServiceItem,
 } from '@/types'
 import { getErrorMessage } from '@/utils/errors'
-import { formatShortDate } from '@/utils/format'
+import { formatMoney, formatShortDate } from '@/utils/format'
 
 interface PaymentPanelProps {
   appointment: Appointment
@@ -113,6 +115,18 @@ function isMobileDemo(method: PaymentMethod): boolean {
   return method.id === 'bkash' || method.id === 'bkash_demo' || method.id === 'nagad' || method.id === 'nagad_demo'
 }
 
+function quoteChargeFor(
+  method: PaymentMethod,
+  quote: PaymentQuote | null
+): { currency: 'USD' | 'BDT'; amount: number } | null {
+  if (!quote) return null
+  const base = method.id.replace(/_demo$/, '')
+  if (base === 'stripe') return quote.methods.stripe
+  if (base === 'bkash') return quote.methods.bkash
+  if (base === 'nagad') return quote.methods.nagad
+  return null
+}
+
 function demoFieldErrors(method: PaymentMethod, fields: DemoFields): DemoFieldErrors {
   const errors: DemoFieldErrors = {}
   if (isCardDemo(method)) {
@@ -133,10 +147,13 @@ export default function PaymentPanel({ appointment, onClose, onChanged }: Paymen
   const [methods, setMethods] = useState<PaymentMethodsResponse | null>(null)
   const [service, setService] = useState<ServiceItem | null>(null)
   const [transaction, setTransaction] = useState<PaymentTransaction | null>(null)
+  const [quote, setQuote] = useState<PaymentQuote | null>(null)
   const [paymentStatus, setPaymentStatus] = useState(appointment.paymentStatus ?? 'unpaid')
   const [selectedMethodId, setSelectedMethodId] = useState<PaymentMethodId | null>(null)
   const [demoFields, setDemoFields] = useState<DemoFields>(EMPTY_DEMO_FIELDS)
   const [demoErrors, setDemoErrors] = useState<DemoFieldErrors>({})
+  const [verificationCode, setVerificationCode] = useState('')
+  const [verificationError, setVerificationError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -156,6 +173,7 @@ export default function PaymentPanel({ appointment, onClose, onChanged }: Paymen
         setMethods(methodsPayload)
         setService(serviceItem)
         setTransaction(paymentState.transaction)
+        setQuote(paymentState.quote ?? null)
         setPaymentStatus(paymentState.payment.status)
       } catch (caught) {
         if (!cancelled) setError(getErrorMessage(caught, 'Unable to load payment options.'))
@@ -200,6 +218,10 @@ export default function PaymentPanel({ appointment, onClose, onChanged }: Paymen
         .find((method) => method?.id === selectedMethodId) ?? null,
     [checkoutMethods, selectedMethodId]
   )
+  const selectedQuote = useMemo(
+    () => (selectedMethod ? quoteChargeFor(selectedMethod, quote) : null),
+    [quote, selectedMethod]
+  )
   const hasAvailableMethods = useMemo(
     () => checkoutMethods.some((option) => option.available),
     [checkoutMethods]
@@ -208,7 +230,7 @@ export default function PaymentPanel({ appointment, onClose, onChanged }: Paymen
     () => checkoutMethods.some((option) => option.available && option.method?.simulated),
     [checkoutMethods]
   )
-  const payable = appointment.status === 'confirmed' && paymentStatus !== 'paid'
+  const payable = ['pending', 'confirmed'].includes(appointment.status) && paymentStatus !== 'paid'
 
   async function chooseMethod(method: PaymentMethod) {
     if (busy || activeTransaction || !method.available || !payable) return
@@ -244,9 +266,7 @@ export default function PaymentPanel({ appointment, onClose, onChanged }: Paymen
       } else {
         const result = await createPaymentSession(appointment.id, method.id)
         if (method.simulated) {
-          const settled = await simulatePaymentOutcome(result.transaction.id, 'success')
-          setTransaction(settled.transaction)
-          setPaymentStatus(settled.appointment?.paymentStatus ?? 'paid')
+          setTransaction(result.transaction)
         } else {
           setTransaction(result.transaction)
         }
@@ -283,12 +303,29 @@ export default function PaymentPanel({ appointment, onClose, onChanged }: Paymen
     }
   }
 
-  function methodAmountLabel(method: PaymentMethod): string {
-    const currency = method.currency || 'BDT'
-    if (method.mode === 'real' || method.id === 'pay_at_salon') {
-      return appointment.priceAmount ? `${currency} ${appointment.priceAmount}` : 'At checkout'
+  async function verifyDemo() {
+    if (!transaction || !verificationCode.trim() || busy) return
+    setBusy(true)
+    setVerificationError(null)
+    try {
+      const result = await verifyDemoPayment(transaction.id, verificationCode)
+      setTransaction(result.transaction)
+      setPaymentStatus(result.appointment?.paymentStatus ?? 'paid')
+      onChanged()
+    } catch (caught) {
+      setVerificationError(getErrorMessage(caught, 'Unable to verify the demo payment.'))
+    } finally {
+      setBusy(false)
     }
-    return methods?.amount != null ? `${currency} ${methods.amount}` : 'Test amount'
+  }
+
+  function methodAmountLabel(method: PaymentMethod): string {
+    const charge = quoteChargeFor(method, quote)
+    if (charge) return formatMoney(charge.amount, charge.currency)
+    if (method.id === 'pay_at_salon') {
+      return appointment.priceAmount ? formatMoney(appointment.priceAmount, 'BDT') : 'At checkout'
+    }
+    return 'Amount unavailable'
   }
 
   function methodHint(method: PaymentMethod): string {
@@ -300,11 +337,11 @@ export default function PaymentPanel({ appointment, onClose, onChanged }: Paymen
     return 'Secure checkout'
   }
 
-  const bookingAmount = appointment.priceAmount
-    ? `BDT ${appointment.priceAmount}`
+  const bookingAmount = quote
+    ? formatMoney(quote.baseAmountUsd, 'USD')
     : appointment.price ?? '—'
   const totalAmount = transaction?.amount
-    ? `${transaction.currency || 'BDT'} ${transaction.amount}`
+    ? formatMoney(transaction.amount, transaction.currency || 'BDT')
     : selectedMethod
       ? methodAmountLabel(selectedMethod)
       : 'Select a method'
@@ -362,7 +399,7 @@ export default function PaymentPanel({ appointment, onClose, onChanged }: Paymen
               <Icon name="lock" size={18} />
               <div>
                 <strong>Payment unavailable</strong>
-                <span>Only confirmed, unpaid appointments can be paid.</span>
+              <span>Only pending or confirmed, unpaid appointments can be paid.</span>
               </div>
             </div>
           ) : settledTransaction ? (
@@ -389,8 +426,17 @@ export default function PaymentPanel({ appointment, onClose, onChanged }: Paymen
                   </div>
                   <div>
                     <dt>Amount</dt>
-                    <dd>{settledTransaction.currency} {settledTransaction.amount}</dd>
+                    <dd>{formatMoney(settledTransaction.amount, settledTransaction.currency || 'BDT')}</dd>
                   </div>
+                  {settledTransaction.baseAmountUsd !== undefined && settledTransaction.currency === 'BDT' && (
+                    <div>
+                      <dt>Base price</dt>
+                      <dd>
+                        {formatMoney(settledTransaction.baseAmountUsd, 'USD')} · 1 USD ={' '}
+                        {settledTransaction.exchangeRate ?? quote?.exchangeRate ?? 120} BDT
+                      </dd>
+                    </div>
+                  )}
                   <div>
                     <dt>Status</dt>
                     <dd>TEST / DEMO</dd>
@@ -406,7 +452,7 @@ export default function PaymentPanel({ appointment, onClose, onChanged }: Paymen
                 <div>
                   <strong>{STATUS_LABELS[settledTransaction.paymentStatus] ?? 'Paid'}</strong>
                   <span>
-                    {methodDisplayName(settledTransaction.paymentMethod, settledTransaction.simulated)} · {settledTransaction.currency} {settledTransaction.amount}
+                    {methodDisplayName(settledTransaction.paymentMethod, settledTransaction.simulated)} · {formatMoney(settledTransaction.amount, settledTransaction.currency || 'BDT')}
                   </span>
                 </div>
               </div>
@@ -418,7 +464,7 @@ export default function PaymentPanel({ appointment, onClose, onChanged }: Paymen
                 <div>
                   <strong>{STATUS_LABELS[activeTransaction.paymentStatus] ?? 'Payment pending'}</strong>
                   <span>
-                    {methodDisplayName(activeTransaction.paymentMethod, activeTransaction.simulated)} · BDT {activeTransaction.amount}
+                    {methodDisplayName(activeTransaction.paymentMethod, activeTransaction.simulated)} · {formatMoney(activeTransaction.amount, activeTransaction.currency || 'BDT')}
                   </span>
                 </div>
               </div>
@@ -443,9 +489,32 @@ export default function PaymentPanel({ appointment, onClose, onChanged }: Paymen
                 </p>
               ) : activeTransaction.simulated ? (
                 <div className="payment-simulate-actions">
-                  <span className="payment-panel-note">Test payment controls:</span>
-                  <Button size="sm" variant="primary" loading={busy} onClick={() => simulate('success')}>
-                    Complete test
+                  <label className="form-group">
+                    <span className="form-label">Sandbox verification code</span>
+                    <input
+                      className="form-input"
+                      value={verificationCode}
+                      onChange={(event) => {
+                        setVerificationCode(event.target.value)
+                        setVerificationError(null)
+                      }}
+                      maxLength={64}
+                      autoComplete="off"
+                    />
+                  </label>
+                  {verificationError && (
+                    <p className="payment-panel-error" role="alert">
+                      {verificationError}
+                    </p>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    loading={busy}
+                    disabled={!verificationCode.trim()}
+                    onClick={() => void verifyDemo()}
+                  >
+                    Verify and complete
                   </Button>
                   <Button size="sm" variant="outline" loading={busy} onClick={() => simulate('failed')}>
                     Fail test
@@ -588,6 +657,15 @@ export default function PaymentPanel({ appointment, onClose, onChanged }: Paymen
                       </label>
                     </>
                   ) : null}
+                </div>
+              )}
+              {selectedQuote && quote && (
+                <div className="payment-quote-summary" aria-live="polite">
+                  <span>Base price {formatMoney(quote.baseAmountUsd, 'USD')}</span>
+                  <span>Total {formatMoney(selectedQuote.amount, selectedQuote.currency)}</span>
+                  {selectedQuote.currency === 'BDT' && (
+                    <span>1 USD = {quote.exchangeRate} BDT</span>
+                  )}
                 </div>
               )}
               <button

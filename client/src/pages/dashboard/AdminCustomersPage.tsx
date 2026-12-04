@@ -17,7 +17,7 @@ import {
 } from '@/services/api/admin'
 import { resolveAssetUrl } from '@/services/config'
 import type { AdminCustomerDetail, CustomerRecord } from '@/types'
-import { formatDate, formatShortDate, getInitials } from '@/utils/format'
+import { formatDate, formatMoney, formatShortDate, getInitials } from '@/utils/format'
 import { getErrorMessage } from '@/utils/errors'
 
 function AdminCustomersContent() {
@@ -279,7 +279,7 @@ function AdminCustomersContent() {
                     {detail.transactions.slice(0, 6).map((transaction) => (
                       <li key={transaction.id}>
                         <span>{transaction.serviceTitle}</span>
-                        <strong>BDT {transaction.amount}</strong>
+                        <strong>{formatMoney(transaction.amount, transaction.currency)}</strong>
                         <AdminPaymentStatus status={transaction.paymentStatus} />
                       </li>
                     ))}

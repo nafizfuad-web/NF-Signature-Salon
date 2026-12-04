@@ -39,7 +39,14 @@ export function formatNumber(value: number): string {
 }
 
 export function formatMoney(value: number, currency = 'BDT'): string {
-  return `${currency} ${formatNumber(value)}`
+  if (currency === 'USD') {
+    const formatted = new Intl.NumberFormat('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(Number.isFinite(value) ? value : 0)
+    return `$${formatted} USD`
+  }
+  return `৳${formatNumber(Math.round(value))} BDT`
 }
 
 export function getInitials(name: string): string {

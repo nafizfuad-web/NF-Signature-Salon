@@ -183,6 +183,14 @@ function CustomerDashboardContent() {
                   </span>
                   <Icon name="chevron-right" size={16} />
                 </Link>
+                <Link to="/dashboard/payments" className="quick-action">
+                  <span className="quick-action-icon"><Icon name="wallet" size={18} /></span>
+                  <span>
+                    <strong>My payments</strong>
+                    <small>Receipts &amp; transactions</small>
+                  </span>
+                  <Icon name="chevron-right" size={16} />
+                </Link>
                 <Link to="/dashboard/profile" className="quick-action">
                   <span className="quick-action-icon"><Icon name="user" size={18} /></span>
                   <span>

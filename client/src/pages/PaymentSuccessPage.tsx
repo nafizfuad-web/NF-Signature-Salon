@@ -9,7 +9,7 @@ import {
   type ProviderPaymentStatusResponse,
 } from '@/services/api/payments'
 import { getErrorMessage } from '@/utils/errors'
-import { formatShortDate } from '@/utils/format'
+import { formatMoney, formatShortDate } from '@/utils/format'
 
 const TERMINAL_FAILURE_STATUSES = new Set(['failed', 'cancelled', 'refunded'])
 
@@ -134,7 +134,11 @@ export default function PaymentSuccessPage() {
                     </div>
                     <div>
                       <dt>Amount</dt>
-                      <dd>BDT {data?.transaction.amount}</dd>
+                      <dd>
+                        {data?.transaction
+                          ? formatMoney(data.transaction.amount, data.transaction.currency || 'BDT')
+                          : '—'}
+                      </dd>
                     </div>
                   </dl>
                 )}
